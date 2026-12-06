@@ -321,10 +321,13 @@ func writeBasis(w io.Writer, basis []map[string]any) {
 		for _, c := range objects(b["citations"]) {
 			urls = append(urls, str(c, "url"))
 		}
-		if len(urls) == 0 {
+		if len(urls) == 0 && format() != "md" {
 			continue
 		}
 		conf := str(b, "confidence")
+		if conf == "" && format() == "md" {
+			conf = "confidence unavailable"
+		}
 		if conf != "" {
 			conf = " [" + conf + "]"
 		}

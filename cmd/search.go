@@ -297,6 +297,9 @@ var searchCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if objective != "" && len(searchWeb.queries) == 0 {
+			fmt.Fprintln(stderr, "warning: objective sent as the only query; add 1-3 short -q keyword queries")
+		}
 		ctx, cancel := reqCtx(cmd)
 		defer cancel()
 		raw, err := cli.Post(ctx, "/v1/search", body)

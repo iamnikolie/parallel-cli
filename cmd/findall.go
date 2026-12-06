@@ -278,6 +278,7 @@ var findallCmd = &cobra.Command{
 var findallRunCmd = &cobra.Command{
 	Use:   "run <objective>",
 	Short: "Start a FindAll run (drafts the spec from the objective unless given)",
+	Long:  "Start a FindAll run. Start with -g preview to validate criteria on 5-10 candidates before a full run.",
 	Example: `  para findall run "AI companies in Poland that raised a Series A in 2026" --limit 20 --wait
   para findall run "Berlin devtools startups" --entity companies \
       --condition "devtools=Builds tools for software developers" \

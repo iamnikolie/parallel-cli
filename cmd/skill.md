@@ -21,8 +21,10 @@ masks the key.
 ## Commands
 - `para search [objective] [-q query]...` — ranked pages with LLM-ready
   excerpts. The objective says what you need in plain language; `-q` gives
-  3-6-word keyword queries (2-3 work best; without `-q` the objective is the
-  query). `--mode turbo|fast|basic|advanced` (default advanced ~3s; fast ~700ms;
+  3-6-word keyword queries (1-3, with different angles). Without `-q`, the
+  objective becomes the only query and triggers a stderr warning: pass `-q`.
+  Repeating the raw question as both is a common mistake in Parallel's docs.
+  `--mode turbo|fast|basic|advanced` (default advanced ~3s; fast ~700ms;
   turbo ~200ms), `-n 10`, `--include-domain a.com,b.com/docs` XOR
   `--exclude-domain ...`, `--after 2026-01-01`, `--country PL`,
   `--excerpt-chars N` (per result), `--max-chars N` (all results),
@@ -49,7 +51,8 @@ masks the key.
   for structured input. `--include-domain/--exclude-domain/--after`,
   `--country`, `--mcp [name=]url` (repeat), `--webhook url`, `--metadata json`,
   `--previous <interaction-id>`, `--progress` (progress events on stderr),
-  `--wait`. Without `--wait` prints the run id.
+  `--wait`. Without `--wait` prints the run id. Markdown lists each basis
+  field's confidence beside its name, including fields without citations.
   `para task result <id>` waits and prints; `task get <id>` status only;
   `task events <id>` progress stream; `task input <id>`.
 - `para task batch --inputs <array|jsonl|lines>` — one spec over many inputs
@@ -62,7 +65,8 @@ masks the key.
   `--entity companies --condition "name=description"` (repeat), or
   `--spec @spec.json` (from `para findall ingest "<objective>" --json`).
   `-g base|core|pro|preview` (default core), `-n 10` matches, `--exclude name[=url]`,
-  `--wait`. `findall result <id> [--wait] [--all]` (matches; `--all` = every
+  `--wait`. Start with `-g preview` to validate criteria on 5-10 candidates.
+  `findall result <id> [--wait] [--all]` (matches; `--all` = every
   candidate), `findall get|cancel|schema <id>`, `findall extend <id> --more N`,
   `findall enrich <id> --schema json [-p core]` (adds researched columns).
 - `para entities <objective>` — fast people/company search (`-t companies|people`,
@@ -87,13 +91,69 @@ inline JSON, `@file.json`, or `-` for stdin. An objective/question of `-`
 reads stdin; `--inputs` takes inline, `@file` or `-`.
 
 ## Which tool
-- Need pages to read yourself → `search` (then `extract` the one that matters).
-- Need one answer, fast, with sources → `ask -e low` (or medium).
-- Need structured fields with per-field citations, or deep research → `task run`.
-- Same question over a list of rows → `task batch`.
-- Need a list of entities matching criteria → `entities` (seconds, rough) or
-  `findall run` (minutes, verified).
-- Need to be told when something changes → `monitor create`.
+Pick the product first.
+- Run the loop and read pages yourself → `search`, then `extract` the one or
+  two pages that matter. A fact absent from excerpts is not "not found":
+  extract the page or make a narrower search before concluding.
+- One cited answer while you wait (~5-60s) → `ask` (`-e low` simple fact,
+  `medium` multi-hop, `high` synthesis); comparable to an answer API call.
+- Structured fields with per-field citations, batch rows, or asynchronous
+  research → `task run` / `task batch`. Accuracy-first; use `ask` when a
+  caller is waiting on a quick answer.
+- Starting set of companies or people in seconds → `entities`; prioritize
+  recall, keep the objective broad, request extra rows and filter afterwards.
+- A list checked against conditions → `findall run`.
+- Be told when something changes → `monitor create`.
+
+## Shaping a request
+Search / extract:
+- Give search both: a standalone objective (goal, context, source/freshness
+  needs) and 1-3 `-q` keyword queries of 3-6 words. Vary aliases or angles;
+  do not repeat the raw question in both fields.
+- Split complex questions into focused searches; run independent ones in
+  parallel, then follow up on gaps.
+- Start with `fast`; `basic` for longer excerpts; `advanced` for hard,
+  multi-source questions. `turbo` supports English and Japanese queries;
+  use `basic` or `advanced` for broader multilingual coverage.
+- Reuse one `--session` across search/extract for one task; start a new one
+  per task. Extract without an objective or `-q` returns full page markdown.
+
+Task:
+- Choose by complexity: `lite` ~2 fields, `base` ~5, `core` ~10 cross-checked
+  fields, `pro` ~20 exploratory fields, `ultra` and above for deep research.
+  These are guidelines; complex fields need more capacity. Quality problems
+  near a field limit → go up a tier.
+- Uniquely identify the entity: company name AND website, person AND profile
+  URL. A name alone risks a mix-up.
+- Keep schemas flat, names specific (`ceo_name`, not `name`). Field
+  `description` carries entity, instructions, period, format (YYYY-MM-DD)
+  and fallback ("If unavailable, return null"). Global requirements can go
+  in the top-level description. Do not add reasoning/confidence fields:
+  the basis carries them.
+- Read per-field basis: citations, reasoning, confidence (high/medium/low,
+  sometimes unavailable). Treat low as unestablished; check medium when
+  accuracy matters.
+- Median execution ~45s (`lite`) to ~4min (`ultra`), plus queue time.
+
+FindAll:
+- Start with `-g preview`: evaluate 5-10 candidates to validate criteria and
+  estimate matches; candidates are not guaranteed matches.
+- `base`: broad, common criteria, under 20 matches. `core`: fairly specific,
+  20-50 matches. `pro`: rare or highly specific criteria.
+- Zero/few matches or early termination → consider a stronger generator
+  before rewriting the query; the candidate pool may be too small.
+- More matches from one run → `findall extend` (no second fixed fee).
+  Enrichment is billed per match at the task processor's price.
+
+## Comparing para with another tool
+- Compare like with like: search/search, `ask`/answer API, `task`/research
+  agent, at comparable cost. Configure each per its own docs.
+- Same questions, prompt, budget and grader; only the tool differs.
+- Build ground truth independently; keep it out of prompts.
+- Repeat configurations (at least 3 runs); report spread, failures and
+  timeouts. Count failures as misses.
+- Read full traces before trusting scores. Evaluation guide:
+  https://docs.parallel.ai/search/evaluating-search
 
 ## Cost (USD)
 search $0.001 (turbo/fast) / $0.005 (basic/advanced) + $0.001 per result over

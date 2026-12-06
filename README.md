@@ -95,9 +95,9 @@ id=$(para task run - -p ultra < brief.txt); para task result "$id"
 # Same question over many rows (task group) → CSV
 printf 'Adyen\nMollie\n' | para task batch --inputs - --output "HQ country" -p lite --format csv
 
-# Lists of entities
+# Lists of entities (validate FindAll criteria with preview first)
 para entities "fintech companies in Warsaw" -n 20
-para findall run "AI startups headquartered in Kraków" -g base -n 10 --wait
+para findall run "AI startups headquartered in Kraków" -g preview -n 10 --wait
 
 # Monitors
 para monitor create "New funding rounds for Polish AI startups" --frequency 1d
@@ -111,6 +111,12 @@ Output formats: Markdown by default; `--json` for the raw API response;
 `--format table|csv|tsv` for rows; `--fields url,title` to pick fields (dotted
 paths allowed). Usage (`(usage sku_search=1)`), warnings, progress and per-URL
 errors go to stderr, so `x=$(para ...)` stays clean.
+
+Search works best with an objective plus 1-3 `-q` keyword queries of 3-6
+words each, varying aliases or angles. An objective without `-q` still works
+but warns on stderr. `turbo` supports English and Japanese; use `basic` or
+`advanced` for broader multilingual coverage. Task Markdown lists confidence
+beside each research-basis field, including fields without citations.
 
 `para skill` prints the full agent reference — every command, flag, cost and
 workflow. Paste it into an agent's instructions, or point the agent at it.
