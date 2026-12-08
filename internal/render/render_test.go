@@ -35,3 +35,17 @@ func TestEmptyTable(t *testing.T) {
 		t.Fatalf("got %q", b.String())
 	}
 }
+
+func TestSeparatedDefusesFormulas(t *testing.T) {
+	rows := []map[string]any{{"a": "=HYPERLINK(\"x\")", "b": "@SUM(1)", "n": json.Number("-5"), "t": "plain"}}
+	var b bytes.Buffer
+	Separated(&b, rows, []string{"a", "b", "n", "t"}, ",")
+	if want := "a,b,n,t\n\"'=HYPERLINK(\"\"x\"\")\",'@SUM(1),-5,plain\n"; b.String() != want {
+		t.Fatalf("csv: %q", b.String())
+	}
+	b.Reset()
+	Separated(&b, []map[string]any{{"a": "+1+1", "b": "-x"}}, []string{"a", "b"}, "\t")
+	if want := "a\tb\n'+1+1\t'-x\n"; b.String() != want {
+		t.Fatalf("tsv: %q", b.String())
+	}
+}
