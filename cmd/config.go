@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/iamnikolie/parallel-cli/internal/config"
 	"github.com/spf13/cobra"
@@ -44,6 +46,7 @@ func resolveInitKey(flag string, r io.Reader) (string, error) {
 // echoed, so a pasted key does not stay on screen or in the scrollback.
 func readKeyLine(r io.Reader) string {
 	if f, ok := r.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		defer restoreOnInterrupt(int(f.Fd()))()
 		b, err := term.ReadPassword(int(f.Fd()))
 		fmt.Fprintln(stderr)
 		if err != nil {
@@ -53,6 +56,32 @@ func readKeyLine(r io.Reader) string {
 	}
 	line, _ := bufio.NewReader(r).ReadString('\n')
 	return strings.TrimSpace(line)
+}
+
+// restoreOnInterrupt puts the terminal back if Ctrl-C or SIGTERM ends the
+// process during the hidden read: ReadPassword's own restore is deferred and
+// would not run, leaving the shell with echo off. The returned func stops it.
+func restoreOnInterrupt(fd int) func() {
+	st, err := term.GetState(fd)
+	if err != nil {
+		return func() {}
+	}
+	sig := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-sig:
+			term.Restore(fd, st)
+			fmt.Fprintln(stderr)
+			os.Exit(130)
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(sig)
+		close(done)
+	}
 }
 
 var configCmd = &cobra.Command{

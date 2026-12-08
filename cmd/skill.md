@@ -13,6 +13,8 @@ masks the key.
 
 ## Global
 - `--json` (= `--format json`) raw API JSON; `--format md|table|csv|tsv`.
+- csv/tsv prefix text cells starting with `= + - @` with `'` (spreadsheet
+  safety); use `--json` when exact values matter.
 - `--fields url,title,publish_date` projects result rows (dotted paths OK);
   with `--json` it emits a lean array instead of the full response.
 - `--timeout 5m` per request; `--verbose` dumps requests/responses to stderr.
@@ -178,4 +180,6 @@ monitor $0.003-$0.01 per check.
 ## Errors
 `parallel error: HTTP <code>: <message> (ref <id>)` + a hint for 401/402/403/422/429.
 Validation errors list the field path, e.g. `body.mode: Input should be ...`.
-429 and 502/503/504 are retried with backoff (Retry-After honoured).
+429 is retried for every request, 502/503/504 only for reads (GET), with
+backoff (Retry-After honoured). A POST is not repeated after a gateway error,
+so a run is never started twice.
