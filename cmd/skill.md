@@ -6,8 +6,8 @@ usage, warnings, progress and per-URL errors on stderr.
 
 ## Setup
 Key from https://platform.parallel.ai. `para config init` (prompts or reads
-stdin), or `para config init --api-key ...`, or export `PARALLEL_API_KEY`
-(overrides the file). Profiles: `--config <name>` (env `PARALLEL_CONFIG`,
+stdin), or export `PARALLEL_API_KEY` (overrides the file). Never put the key
+on the command line: argv shows in the process list and the transcript. Profiles: `--config <name>` (env `PARALLEL_CONFIG`,
 default `default`) → `~/.parallel-cli/<name>/config.yaml`. `para config show`
 masks the key.
 
