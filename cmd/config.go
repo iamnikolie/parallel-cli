@@ -78,6 +78,9 @@ var configShowCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		for _, w := range c.Warnings {
+			fmt.Fprintf(stderr, "! %s\n", w)
+		}
 		path, _ := config.Path(profile)
 		source := "file"
 		if os.Getenv("PARALLEL_API_KEY") != "" {
