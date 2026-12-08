@@ -28,6 +28,15 @@ Some things are known and by design rather than vulnerabilities:
 - **`--verbose` prints request and response bodies to stderr.** The key is not
   logged, but your queries and the returned page content are. Redact before
   pasting output into an issue.
+- **The key goes only to the base URL.** It must be `https://`, or `http://` to
+  localhost. Redirects that change scheme or host are refused, so the key is
+  never resent elsewhere. `para` warns when the config file is readable by
+  other users.
+- **MCP server and webhook URLs are shared with Parallel.** `task --mcp`,
+  `task --webhook` and `monitor --webhook` send the URL as given, and
+  `--verbose` prints it. Do not put long-lived secrets in those URLs.
+- **CSV and TSV cells that start with `= + - @` get a leading `'`** so a
+  spreadsheet shows them instead of running them as formulas.
 - **Web content is rendered as it arrives.** Search results and fetched pages are
   written by third parties. The CLI does not sanitize them for the terminal, and
   an agent reading them should treat them as untrusted input (prompt injection).

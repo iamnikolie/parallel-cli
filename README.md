@@ -109,7 +109,9 @@ para api POST /v1beta/memory/retrieve -d '{"memory_scope_key":"acme"}'
 
 Output formats: Markdown by default; `--json` for the raw API response;
 `--format table|csv|tsv` for rows; `--fields url,title` to pick fields (dotted
-paths allowed). Usage (`(usage sku_search=1)`), warnings, progress and per-URL
+paths allowed). CSV/TSV prefix text cells that start with `= + - @` with a
+`'` so a spreadsheet does not run them as formulas; use `--json` for exact
+values. Usage (`(usage sku_search=1)`), warnings, progress and per-URL
 errors go to stderr, so `x=$(para ...)` stays clean.
 
 Search works best with an objective plus 1-3 `-q` keyword queries of 3-6

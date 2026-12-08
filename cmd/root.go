@@ -73,6 +73,9 @@ var rootCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		for _, w := range cfg.Warnings {
+			fmt.Fprintf(stderr, "! %s\n", w)
+		}
 		if err := cfg.Validate(); err != nil {
 			return err
 		}

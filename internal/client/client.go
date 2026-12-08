@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -149,7 +150,7 @@ type Client struct {
 	Verbose bool
 	// RetryWait is the initial backoff for 429/5xx when Retry-After is absent.
 	RetryWait time.Duration
-	// MaxRetries bounds retries of 429 and 502/503/504.
+	// MaxRetries bounds retries of 429, and of 502/503/504 on GET.
 	MaxRetries int
 }
 
@@ -159,10 +160,26 @@ func New(apiKey, baseURL string) *Client {
 		baseURL: strings.TrimRight(baseURL, "/"),
 		// No client-level timeout: task results, answers and streams can run for
 		// minutes. Callers bound requests through the context instead.
-		http:       &http.Client{},
+		http:       &http.Client{CheckRedirect: sameOrigin},
 		RetryWait:  time.Second,
 		MaxRetries: 3,
 	}
+}
+
+// sameOrigin refuses a redirect that leaves the scheme and host of the first
+// request. net/http drops Authorization on a cross-domain redirect but resends
+// custom headers such as x-api-key, and follows https to http, so without this
+// the key would go wherever a redirect points.
+func sameOrigin(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	from := via[0].URL
+	if req.URL.Scheme != from.Scheme || req.URL.Host != from.Host {
+		return fmt.Errorf("refused redirect from %s://%s to %s://%s: the API key is sent only to the configured base URL",
+			from.Scheme, from.Host, req.URL.Scheme, req.URL.Host)
+	}
+	return nil
 }
 
 // Request describes one API call.
@@ -217,10 +234,19 @@ func (c *Client) newHTTPRequest(ctx context.Context, r Request) (*http.Request, 
 	return req, body, nil
 }
 
-func retryable(status int) bool {
+// retryable reports whether a failed answer may be retried. A 429 means the
+// request was not processed. A gateway error may come after the API accepted
+// it, so only requests that are safe to repeat retry on those: a repeated POST
+// would start a second, billed run.
+func retryable(method string, status int) bool {
 	switch status {
-	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+	case http.StatusTooManyRequests:
 		return true
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		switch method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			return true
+		}
 	}
 	return false
 }
@@ -259,7 +285,7 @@ func (c *Client) do(ctx context.Context, r Request) (*http.Response, error) {
 		if c.Verbose {
 			fmt.Fprintf(os.Stderr, "← HTTP %d\n%s\n", resp.StatusCode, b)
 		}
-		if !retryable(resp.StatusCode) || attempt >= c.MaxRetries {
+		if !retryable(req.Method, resp.StatusCode) || attempt >= c.MaxRetries {
 			return nil, ParseError(resp.StatusCode, b)
 		}
 		d := wait

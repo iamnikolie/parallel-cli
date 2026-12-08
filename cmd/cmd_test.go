@@ -384,3 +384,20 @@ func TestFindAllExtendPrintsLimit(t *testing.T) {
 		t.Fatalf("body %v out %q", calls[0].body, out)
 	}
 }
+
+func TestPlainHTTPBaseURLRefusedBeforeAnyRequest(t *testing.T) {
+	t.Setenv("PARALLEL_API_KEY", "test-key")
+	t.Setenv("PARALLEL_BASE_URL", "http://proxy.example.com")
+	t.Setenv("PARALLEL_CLI_HOME", t.TempDir())
+	resetFlags(rootCmd)
+	var out, errb bytes.Buffer
+	stdout, stderr = &out, &errb
+	defer func() { stdout, stderr = os.Stdout, os.Stderr }()
+	rootCmd.SetArgs([]string{"search", "go"})
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&errb)
+	err := rootCmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "plain http") {
+		t.Fatalf("err = %v", err)
+	}
+}

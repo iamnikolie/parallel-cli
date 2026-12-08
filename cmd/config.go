@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/iamnikolie/parallel-cli/internal/config"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 var initKey string
@@ -32,12 +35,53 @@ func resolveInitKey(flag string, r io.Reader) (string, error) {
 	if env := os.Getenv("PARALLEL_API_KEY"); env != "" {
 		return env, nil
 	}
-	line, _ := bufio.NewReader(r).ReadString('\n')
-	line = strings.TrimSpace(line)
+	line := readKeyLine(r)
 	if line == "" {
-		return "", fmt.Errorf("no API key provided: pass --api-key, set PARALLEL_API_KEY, or pipe it on stdin")
+		return "", fmt.Errorf("no API key provided: pipe it on stdin, set PARALLEL_API_KEY, or pass --api-key")
 	}
 	return line, nil
+}
+
+// readKeyLine reads the first line from r. On a terminal the input is not
+// echoed, so a pasted key does not stay on screen or in the scrollback.
+func readKeyLine(r io.Reader) string {
+	if f, ok := r.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		defer restoreOnInterrupt(int(f.Fd()))()
+		b, err := term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(stderr)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(b))
+	}
+	line, _ := bufio.NewReader(r).ReadString('\n')
+	return strings.TrimSpace(line)
+}
+
+// restoreOnInterrupt puts the terminal back if Ctrl-C or SIGTERM ends the
+// process during the hidden read: ReadPassword's own restore is deferred and
+// would not run, leaving the shell with echo off. The returned func stops it.
+func restoreOnInterrupt(fd int) func() {
+	st, err := term.GetState(fd)
+	if err != nil {
+		return func() {}
+	}
+	sig := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-sig:
+			term.Restore(fd, st)
+			fmt.Fprintln(stderr)
+			os.Exit(130)
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(sig)
+		close(done)
+	}
 }
 
 var configCmd = &cobra.Command{
@@ -48,9 +92,9 @@ var configCmd = &cobra.Command{
 var configInitCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Save an API key (writes ~/.parallel-cli/<profile>/config.yaml, mode 0600)",
-	Example: `  para config init                         # prompts; paste the key
+	Example: `  para config init                         # prompts; paste the key (not echoed)
   pbpaste | para config init
-  para --config work config init --api-key "$WORK_PARALLEL_KEY"`,
+  printenv WORK_PARALLEL_KEY | para --config work config init`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if initKey == "" && os.Getenv("PARALLEL_API_KEY") == "" {
@@ -78,6 +122,9 @@ var configShowCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		for _, w := range c.Warnings {
+			fmt.Fprintf(stderr, "! %s\n", w)
+		}
 		path, _ := config.Path(profile)
 		source := "file"
 		if os.Getenv("PARALLEL_API_KEY") != "" {
@@ -99,7 +146,7 @@ var configShowCmd = &cobra.Command{
 }
 
 func init() {
-	configInitCmd.Flags().StringVar(&initKey, "api-key", "", "Parallel API key; else PARALLEL_API_KEY or stdin")
+	configInitCmd.Flags().StringVar(&initKey, "api-key", "", "Parallel API key; visible in the process list and shell history, so prefer stdin or PARALLEL_API_KEY")
 	configCmd.AddCommand(configInitCmd, configShowCmd)
 	rootCmd.AddCommand(configCmd)
 }

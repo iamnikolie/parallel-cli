@@ -102,6 +102,9 @@ func Separated(w io.Writer, rows []map[string]any, cols []string, sep string) {
 		cells := make([]string, len(cols))
 		for i, c := range cols {
 			s := Cell(r[c])
+			if _, isText := r[c].(string); isText {
+				s = defuseFormula(s)
+			}
 			if sep == "," {
 				if strings.ContainsAny(s, ",\"\n\r") {
 					s = `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
@@ -113,4 +116,15 @@ func Separated(w io.Writer, rows []map[string]any, cols []string, sep string) {
 		}
 		fmt.Fprintln(w, strings.Join(cells, sep))
 	}
+}
+
+// defuseFormula prefixes a text cell that a spreadsheet would run as a formula
+// with a quote (OWASP CSV injection). Cells hold third-party web content and
+// the CSV/TSV output is meant to be opened in a spreadsheet. Numbers from the
+// API are not text and pass unchanged.
+func defuseFormula(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
