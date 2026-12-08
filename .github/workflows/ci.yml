@@ -16,9 +16,9 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -32,6 +32,9 @@ jobs:
             exit 1
           fi
 
+      - name: go mod tidy
+        run: go mod tidy -diff
+
       - name: go vet
         run: go vet ./...
 
@@ -40,3 +43,7 @@ jobs:
 
       - name: go build
         run: go build ./...
+
+      - name: govulncheck
+        if: matrix.os == 'ubuntu-latest'
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
