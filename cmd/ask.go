@@ -21,6 +21,9 @@ var (
 	askPrevious     string
 	askStream       bool
 	askSources      sourceFlags
+	askData         dataSourceFlags
+	askMCP          []string
+	askMaxAge       int
 )
 
 func buildAskBody(question string) (map[string]any, error) {
@@ -44,9 +47,7 @@ func buildAskBody(question string) (map[string]any, error) {
 	if askSources.after != "" {
 		return nil, fmt.Errorf("--after is not supported by ask; use 'para task run' for date filters")
 	}
-	if len(askSources.include) > 0 && len(askSources.exclude) > 0 {
-		return nil, fmt.Errorf("--include-domain and --exclude-domain are mutually exclusive")
-	}
+	var tools []any
 	if len(askSources.include) > 0 || len(askSources.exclude) > 0 {
 		f := map[string]any{}
 		if len(askSources.include) > 0 {
@@ -55,7 +56,23 @@ func buildAskBody(question string) (map[string]any, error) {
 		if len(askSources.exclude) > 0 {
 			f["blocked_domains"] = askSources.exclude
 		}
-		body["tools"] = []any{map[string]any{"type": "web_search", "filters": f}}
+		tools = append(tools, map[string]any{"type": "web_search", "filters": f})
+	}
+	for i, s := range askMCP {
+		label, u, ok := strings.Cut(s, "=")
+		if !ok || strings.Contains(label, "://") {
+			label, u = fmt.Sprintf("mcp%d", i+1), s
+		}
+		tools = append(tools, map[string]any{"type": "mcp", "server_label": label, "server_url": u, "require_approval": "never"})
+	}
+	if len(tools) > 0 {
+		body["tools"] = tools
+	}
+	if ds := askData.build(); ds != nil {
+		body["data_sources"] = ds
+	}
+	if askMaxAge > 0 {
+		body["fetch_policy"] = map[string]any{"max_age_seconds": askMaxAge}
 	}
 	if askStream {
 		body["stream"] = true
@@ -143,7 +160,11 @@ func answerFooter(v map[string]any) {
 	if n := countSearches(v); n > 0 {
 		parts = append(parts, fmt.Sprintf("%d web calls", n))
 	}
-	if e := str(v, "reasoning.effort"); e != "" {
+	e := str(v, "effort_used")
+	if e == "" {
+		e = str(v, "reasoning.effort")
+	}
+	if e != "" {
 		parts = append(parts, "effort "+e)
 	}
 	fmt.Fprintf(stderr, "(%s)\n", strings.Join(parts, " · "))
@@ -237,11 +258,14 @@ func streamAnswer(cmd *cobra.Command, body map[string]any) error {
 
 func init() {
 	fl := askCmd.Flags()
-	fl.StringVarP(&askEffort, "effort", "e", "", "low (~5-10s), medium (default, ~15-20s), high (~30-60s)")
+	fl.StringVarP(&askEffort, "effort", "e", "", "low (~5-10s), medium (default, ~15-20s), high (~30-60s), or auto (picks low or medium)")
 	fl.StringVar(&askInstructions, "instructions", "", "system instructions for the answer")
 	fl.StringVar(&askSchema, "schema", "", "JSON schema for a structured answer: inline, @file or -")
 	fl.StringVar(&askPrevious, "previous", "", "continue from an earlier response id")
 	fl.BoolVar(&askStream, "stream", false, "print the answer as it is written")
+	fl.StringArrayVar(&askMCP, "mcp", nil, "MCP server the model may call: [label=]url (repeat)")
+	fl.IntVar(&askMaxAge, "max-age", 0, "fetch pages live when the cached copy is older than this many seconds (min 600; slower)")
+	askData.register(askCmd)
 	askSources.register(askCmd)
 	rootCmd.AddCommand(askCmd)
 }

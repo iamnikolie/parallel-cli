@@ -1,7 +1,7 @@
 # para — Parallel CLI (agent reference)
 
-Agent-facing Parallel from Bash: web search, page extraction, grounded answers,
-research tasks, FindAll entity lists and monitors. Markdown on stdout;
+Agent-facing Parallel from Bash: web search, page extraction, closed-question
+decisions, places/shopping/flights/hotels, grounded answers, research tasks, FindAll entity lists and monitors. Markdown on stdout;
 usage, warnings, progress and per-URL errors on stderr.
 
 ## Setup
@@ -27,31 +27,61 @@ masks the key.
   objective becomes the only query and triggers a stderr warning: pass `-q`.
   Repeating the raw question as both is a common mistake in Parallel's docs.
   `--mode turbo|fast|basic|advanced` (default advanced ~3s; fast ~700ms;
-  turbo ~200ms), `-n 10`, `--include-domain a.com,b.com/docs` XOR
+  turbo ~200ms), `-n 10`, `--include-domain a.com,b.com/docs` and/or
   `--exclude-domain ...`, `--after 2026-01-01`, `--country PL`,
-  `--excerpt-chars N` (per result), `--max-chars N` (all results),
+  `--max-chars N` (excerpts of all results together; the API has no
+  per-result cap on search), `--image-url` / `--favicon-url` (preview image
+  and icon of each page), `--as-of 2026-01-01` (pages as of a past date; also
+  on extract; Parallel must enable it for the account),
   `--max-age 600` (seconds of cache before a live fetch; min 600),
   `--fetch-timeout 10`, `--no-cache-fallback`, `--session <id>` (reuse the id
   printed on stderr to tie calls of one task together), `--client-model <id>`.
 - `para extract <url>...` — page content. No objective → full page markdown
-  only. `--objective "..."` and/or `-q ...` → focused excerpts; add `--full`
+  only. `--mode advanced` clicks, fills forms and paginates towards the
+  objective when a page hides content behind them (up to minutes per URL, 5x
+  the price); `--links` lists the page's links; `--excerpt-chars N` per page.
+  `--objective "..."` and/or `-q ...` → focused excerpts; add `--full`
   (or `--full-chars N`) to also get the page. `--no-excerpts`. Same cache,
   session and budget flags as search. Per-URL failures go to stderr as
   `! <url>: <error_type>`; exit 1 when no URL could be read.
 - `para images [objective] [-q ...]` — image search (`--mode fast|advanced`,
-  `-n` up to 20, `--country`). md lists image URL + source page + size.
+  `-n` up to 20, `--country`, `--include-domain`, `--exclude-domain`). md lists image URL + source page + size.
+- `para decide [context]` — Decisions API: closed questions about one record,
+  answered from web evidence with probabilities in ~1s. `--if
+  "[name=]question"` (repeat) gives the probability that it is true;
+  `--choice "[name=]question"` with `--option "key=when it applies"` (2+) picks
+  one; `--questions json` for the full form (up to 100, `score` rubrics too).
+  The record is text, `--state json`, or `--inputs <array|jsonl|lines>` for one
+  request per row (`--concurrency 5`; `<name>` and `<name>_p` columns).
+  `--after`, `--country`, `--no-excerpts`. No prose or extracted fields: use
+  `ask --schema` for those.
+- `para places <query>` — `--near "Warsaw" --country PL` or `--lat --lng`;
+  `--radius km`, `--open-now`, `--mode fast|advanced`, `-n`.
+- `para shopping [objective] [-q ...]` — products with store, price and stock;
+  `--country` (market and currency), `--min-price`, `--max-price`,
+  `--condition new|used|refurbished|any`, `-n`.
+- `para flights <from> <to> --depart YYYY-MM-DD` — airport or metro codes;
+  `--return`, `--adults`, `--children`, `--cabin`, `--max-stops 0`,
+  `--max-price`, `--currency`, `--airline` / `--exclude-airline`, `--sort`, `-n`.
+- `para hotels --near --country --check-in --check-out` — hotels and rentals;
+  `--adults`, `--child-age`, `--rooms`, `--type`, `--class 4,5`, `--min-price`,
+  `--max-price`, `--min-rating`, `--free-cancellation`, `--currency`, `--sort`, `-n`.
 - `para ask <question>` — Responses API: one cited answer from live research.
-  `-e low|medium|high` (~5-10s / 15-20s / 30-60s), `--stream`,
+  `-e low|medium|high|auto` (~5-10s / 15-20s / 30-60s; auto picks low or
+  medium), `--stream`, `--max-age 600` (fetch older pages live; default is
+  cache only), `--mcp [label=]url`, `--data-source pubmed`,
   `--include-domain` / `--exclude-domain`, `--instructions`, `--schema json`,
   `--previous <response-id>` (follow-up). `Sources:` list after the answer;
   response id on stderr.
 - `para task run [input|-]` — Task API run: deep research or enrichment with
   per-field citations. `-p lite|base|core|core2x|pro|ultra|ultra2x|ultra4x|ultra8x`
-  (default base). Output: `--schema <json schema>` (bare schema is wrapped;
+  (default base); append `-fast` (`base-fast`, `core-fast`) for 3-5x lower
+  latency on less fresh data. Output: `--schema <json schema>` (bare schema is wrapped;
   every property is marked required unless you set `required`) or
   `--output "text description"`; neither → auto. `--input-json '{...}'`
   for structured input. `--include-domain/--exclude-domain/--after`,
-  `--country`, `--mcp [name=]url` (repeat), `--webhook url`, `--metadata json`,
+  `--country`, `--max-age`, `--data-source pubmed,clinical_trials` (free
+  connectors), `--paid-data-source` (billed per call), `--mcp [name=]url` (repeat), `--webhook url`, `--metadata json`,
   `--previous <interaction-id>`, `--progress` (progress events on stderr),
   `--wait`. Without `--wait` prints the run id. Markdown lists each basis
   field's confidence beside its name, including fields without citations.
@@ -61,7 +91,8 @@ masks the key.
   (task group, ≤1000 per request, chunked). Same `-p/--schema/--output`.
   Waits by default and prints one row per input (JSON output keys become
   columns) — use `--format csv`. `--wait=false` prints the taskgroup id;
-  `para task group <id> [--wait]` resumes.
+  `para task group <id> [--wait]` resumes. Status checks start 1s apart and
+  slow down to `--poll 10s`; lower it for less delay on long runs.
 - `para findall run [objective]` — FindAll (beta): a verified list of
   entities. Spec: drafted from the objective (shown on stderr), or
   `--entity companies --condition "name=description"` (repeat), or
@@ -79,8 +110,7 @@ masks the key.
   `--snapshot <task-run-id>` re-checks a task's output instead.
   `monitor list|get|events|update|cancel|trigger|stats`.
 - `para api <METHOD> <path> [-d json|@file|-] [-q k=v]... [-H Name:value]...` —
-  any endpoint (task groups, memory under `/v1beta/memory/...`, chat
-  completions, new betas). Beta features need `-H parallel-beta:<name>`.
+  any endpoint (memory under `/v1beta/memory/...`, new betas). Beta features need `-H parallel-beta:<name>`.
 - `para config init|show`, `para skill`, `para version`.
 
 Waiting (`--wait`): status changes on stderr; gives up after `--wait-timeout 2h`
@@ -99,9 +129,15 @@ Pick the product first.
   extract the page or make a narrower search before concluding.
 - One cited answer while you wait (~5-60s) → `ask` (`-e low` simple fact,
   `medium` multi-hop, `high` synthesis); comparable to an answer API call.
-- Structured fields with per-field citations, batch rows, or asynchronous
-  research → `task run` / `task batch`. Accuracy-first; use `ask` when a
-  caller is waiting on a quick answer.
+  With `--schema` it returns structured fields: `ask --schema -e medium` is the
+  counterpart of `exa search --type deep --schema`, not `task`.
+- A verdict from fixed options (same company? qualifies? still true?) →
+  `decide`: fastest and cheapest per record. Send rows with a low top
+  probability to `ask --schema -e medium` or a person.
+- Something to buy, visit or book → `shopping`, `places`, `flights`, `hotels`.
+- Per-field citations and confidence, many rows, or background research →
+  `task run` / `task batch`. Accuracy-first and slow by design; when a caller
+  is waiting use `ask`, or a `-fast` processor.
 - Starting set of companies or people in seconds → `entities`; prioritize
   recall, keep the objective broad, request extra rows and filter afterwards.
 - A list checked against conditions → `findall run`.
@@ -159,7 +195,9 @@ FindAll:
 
 ## Cost (USD)
 search $0.001 (turbo/fast) / $0.005 (basic/advanced) + $0.001 per result over
-10; images $0.001/$0.005; extract $0.001 per URL; ask $0.01-$0.25; task per
+10; images and places $0.001 (fast) / $0.005 (advanced); shopping, flights,
+hotels $0.005; decide $0.001 per record; extract $0.001 per URL ($0.005
+advanced); ask $0.01-$0.25; task per
 run: lite 0.005, base 0.01, core 0.025, core2x 0.05, pro 0.10, ultra 0.30,
 ultra2x 0.60, ultra4x 1.20, ultra8x 2.40 (failed runs free); findall base
 $0.25 per run + $0.03 per match (higher tiers cost more); entities $0.005;
@@ -172,6 +210,7 @@ monitor $0.003-$0.01 per check.
 - Lean JSON for scripts: `para search "..." --json --fields url,title,publish_date`.
 - Fact with sources: `para ask "..." -e low`.
 - Structured research: `para task run "<entity>" --schema @schema.json -p core --wait`.
+- Screen a list: `para decide --inputs @rows.jsonl --questions @q.json --format csv`.
 - Long job: `id=$(para task run - -p ultra < brief.txt)`; later `para task result "$id"`.
 - Enrich a list: `para task batch --inputs @rows.jsonl --schema @s.json -p base --format csv`.
 - Build a list: `para findall run "<criteria>" -n 20 --wait`, then

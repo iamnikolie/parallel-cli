@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -17,6 +18,7 @@ type webFlags struct {
 	maxAge       int
 	fetchTimeout float64
 	noFallback   bool
+	asOf         string
 	session      string
 	clientModel  string
 }
@@ -25,10 +27,11 @@ func (f *webFlags) register(cmd *cobra.Command) {
 	fl := cmd.Flags()
 	fl.StringArrayVarP(&f.queries, "query", "q", nil, "keyword query, 3-6 words (repeat; 2-3 work best)")
 	fl.IntVar(&f.maxChars, "max-chars", 0, "cap total excerpt characters across all results")
-	fl.IntVar(&f.excerptChars, "excerpt-chars", 0, "cap excerpt characters per result")
+	fl.IntVar(&f.excerptChars, "excerpt-chars", 0, "cap excerpt characters per page")
 	fl.IntVar(&f.maxAge, "max-age", 0, "max cache age in seconds before a live fetch (min 600)")
 	fl.Float64Var(&f.fetchTimeout, "fetch-timeout", 0, "live-fetch timeout in seconds")
 	fl.BoolVar(&f.noFallback, "no-cache-fallback", false, "error instead of serving stale cache when a live fetch fails")
+	fl.StringVar(&f.asOf, "as-of", "", "pages as they were at this past date or timestamp (Lookback; Parallel enables it per account)")
 	fl.StringVar(&f.session, "session", "", "session id from an earlier search/extract (better context across calls)")
 	fl.StringVar(&f.clientModel, "client-model", "", "model consuming the results, e.g. claude-opus-5-5 (tailors defaults)")
 }
@@ -59,10 +62,39 @@ func (f *webFlags) apply(body map[string]any) map[string]any {
 	if f.noFallback {
 		fp["disable_cache_fallback"] = true
 	}
+	if f.asOf != "" {
+		fp["as_of"] = f.asOf
+	}
 	if len(fp) > 0 {
 		adv["fetch_policy"] = fp
 	}
 	return adv
+}
+
+// dataSourceFlags enable partner data connectors (task, ask).
+type dataSourceFlags struct {
+	free []string
+	paid []string
+}
+
+func (d *dataSourceFlags) register(cmd *cobra.Command) {
+	fl := cmd.Flags()
+	fl.StringSliceVar(&d.free, "data-source", nil, "free data connector, e.g. pubmed, clinical_trials (repeat or comma-separate)")
+	fl.StringSliceVar(&d.paid, "paid-data-source", nil, "pay-per-use data connector, billed per call on top of the request, e.g. carbonarc")
+}
+
+func (d *dataSourceFlags) build() map[string]any {
+	ds := map[string]any{}
+	if len(d.free) > 0 {
+		ds["free"] = d.free
+	}
+	if len(d.paid) > 0 {
+		ds["pay_per_use"] = d.paid
+	}
+	if len(ds) == 0 {
+		return nil
+	}
+	return ds
 }
 
 // sourceFlags filter by domain and date (search, task, ask).
@@ -75,14 +107,11 @@ type sourceFlags struct {
 func (s *sourceFlags) register(cmd *cobra.Command) {
 	fl := cmd.Flags()
 	fl.StringSliceVar(&s.include, "include-domain", nil, "only these domains or domain/path prefixes (repeat or comma-separate)")
-	fl.StringSliceVar(&s.exclude, "exclude-domain", nil, "never these domains (ignored when --include-domain is set)")
+	fl.StringSliceVar(&s.exclude, "exclude-domain", nil, "never these domains, also inside --include-domain")
 	fl.StringVar(&s.after, "after", "", "only content published on/after this date (YYYY-MM-DD)")
 }
 
 func (s *sourceFlags) policy() (map[string]any, error) {
-	if len(s.include) > 0 && len(s.exclude) > 0 {
-		return nil, fmt.Errorf("--include-domain and --exclude-domain are mutually exclusive")
-	}
 	if s.after != "" && !dateOnly(s.after) {
 		return nil, fmt.Errorf("--after wants YYYY-MM-DD, got %q", s.after)
 	}
@@ -120,17 +149,23 @@ var (
 	searchMode    string
 	searchNum     int
 	searchCountry string
+	searchImage   bool
+	searchFavicon bool
 
 	extractWeb       webFlags
 	extractObjective string
 	extractFull      bool
 	extractFullChars int
 	extractNoExcerpt bool
+	extractMode      string
+	extractLinks     bool
 
 	imagesMode    string
 	imagesNum     int
 	imagesQueries []string
 	imagesCountry string
+	imagesInclude []string
+	imagesExclude []string
 )
 
 // queriesFor returns the explicit -q queries, or the objective itself when
@@ -157,7 +192,15 @@ func buildSearchBody(objective string) (map[string]any, error) {
 	if searchMode != "" {
 		body["mode"] = searchMode
 	}
+	if searchImage {
+		body["include_image_url"] = true
+	}
+	if searchFavicon {
+		body["include_favicon_url"] = true
+	}
 	adv := searchWeb.apply(body)
+	// The API ignores a per-result cap on search and answers with a warning.
+	delete(adv, "excerpt_settings")
 	sp, err := searchSources.policy()
 	if err != nil {
 		return nil, err
@@ -240,6 +283,11 @@ func writeResultsMarkdown(w io.Writer, results []map[string]any) {
 			meta = append(meta, d)
 		}
 		fmt.Fprintln(w, strings.Join(meta, " · "))
+		for _, f := range [][2]string{{"final_url", "read from"}, {"image_url", "image"}, {"favicon_url", "icon"}} {
+			if u := str(r, f[0]); u != "" {
+				fmt.Fprintf(w, "%s: %s\n", f[1], u)
+			}
+		}
 		if ex, ok := r["excerpts"].([]any); ok && len(ex) > 0 {
 			fmt.Fprintln(w)
 			for _, e := range ex {
@@ -250,6 +298,12 @@ func writeResultsMarkdown(w io.Writer, results []map[string]any) {
 		}
 		if t := strings.TrimSpace(str(r, "full_content")); t != "" {
 			fmt.Fprintf(w, "\n%s\n", t)
+		}
+		if links, ok := r["links"].([]any); ok {
+			fmt.Fprintf(w, "\nLinks (%d):\n", len(links))
+			for _, l := range links {
+				fmt.Fprintf(w, "- %v\n", l)
+			}
 		}
 		fmt.Fprintln(w)
 	}
@@ -325,7 +379,17 @@ var extractCmd = &cobra.Command{
 		if len(extractWeb.queries) > 0 {
 			body["search_queries"] = extractWeb.queries
 		}
+		if extractMode != "" {
+			body["mode"] = extractMode
+		}
+		// Advanced mode clicks and paginates: minutes per page, by the docs.
+		if extractMode == "advanced" && !cmd.Flags().Changed("timeout") {
+			timeout = 10 * time.Minute
+		}
 		adv := extractWeb.apply(body)
+		if extractLinks {
+			adv["links"] = true
+		}
 		// Without an objective there is nothing to focus excerpts on: they come
 		// back as page chrome, so the default is the full page alone.
 		unfocused := extractObjective == "" && len(extractWeb.queries) == 0
@@ -394,6 +458,10 @@ var imagesCmd = &cobra.Command{
 		if imagesCountry != "" {
 			adv["location"] = strings.ToUpper(imagesCountry)
 		}
+		sources := sourceFlags{include: imagesInclude, exclude: imagesExclude}
+		if sp, _ := sources.policy(); sp != nil {
+			adv["source_policy"] = sp
+		}
 		if len(adv) > 0 {
 			body["advanced_settings"] = adv
 		}
@@ -438,18 +506,27 @@ func init() {
 	fl.IntVarP(&searchNum, "num", "n", 0, "max results (API default 10; each extra result is billed)")
 	fl.StringVar(&searchCountry, "country", "", "two-letter country code for geo-targeted results, e.g. PL")
 
+	fl.BoolVar(&searchImage, "image-url", false, "add each page's preview image URL")
+	fl.BoolVar(&searchFavicon, "favicon-url", false, "add each page's icon URL")
+	fl.MarkDeprecated("excerpt-chars", "the search API ignores it; use --max-chars for the total")
+
 	extractWeb.register(extractCmd)
 	efl := extractCmd.Flags()
 	efl.StringVar(&extractObjective, "objective", "", "what you need from the pages; focuses the excerpts")
 	efl.BoolVar(&extractFull, "full", false, "include full page content as markdown (default when no objective/-q)")
 	efl.IntVar(&extractFullChars, "full-chars", 0, "cap full content per page at N characters (implies --full)")
+	efl.StringVar(&extractMode, "mode", "", "fast (default), or advanced: clicks, fills forms and paginates towards --objective (up to minutes, 5x price)")
+	efl.BoolVar(&extractLinks, "links", false, "list each page's links (up to 512)")
 	efl.BoolVar(&extractNoExcerpt, "no-excerpts", false, "full content only, no excerpts")
 
 	ifl := imagesCmd.Flags()
 	ifl.StringArrayVarP(&imagesQueries, "query", "q", nil, "keyword query (repeat)")
-	ifl.StringVar(&imagesMode, "mode", "", "fast (default) or advanced")
+	ifl.StringVar(&imagesMode, "mode", "", "fast or advanced (default)")
 	ifl.IntVarP(&imagesNum, "num", "n", 0, "max results (up to 20)")
 	ifl.StringVar(&imagesCountry, "country", "", "two-letter country code, e.g. US")
+
+	ifl.StringSliceVar(&imagesInclude, "include-domain", nil, "only images on pages of these domains (repeat or comma-separate)")
+	ifl.StringSliceVar(&imagesExclude, "exclude-domain", nil, "never images from these domains")
 
 	rootCmd.AddCommand(searchCmd, extractCmd, imagesCmd)
 }

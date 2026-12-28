@@ -145,7 +145,8 @@ func orZero(s string) string {
 }
 
 func waitFindAll(cmd *cobra.Command, id string) (map[string]any, error) {
-	deadline := time.Now().Add(waitMax)
+	start := time.Now()
+	deadline := start.Add(waitMax)
 	last := ""
 	for {
 		run, err := findallDo(cmd, http.MethodGet, findallPath(id, ""), nil)
@@ -166,7 +167,7 @@ func waitFindAll(cmd *cobra.Command, id string) (map[string]any, error) {
 		select {
 		case <-cmd.Context().Done():
 			return nil, cmd.Context().Err()
-		case <-time.After(pollEvery):
+		case <-time.After(pollDelay(time.Since(start), pollEvery)):
 		}
 	}
 }
@@ -506,7 +507,7 @@ func init() {
 	for _, c := range []*cobra.Command{findallRunCmd, findallResultCmd} {
 		c.Flags().BoolVar(&faWait, "wait", false, "block until the run finishes")
 		c.Flags().DurationVar(&waitMax, "wait-timeout", 2*time.Hour, "give up waiting after this long (0 = never)")
-		c.Flags().DurationVar(&pollEvery, "poll", 10*time.Second, "status polling interval")
+		pollFlag(c)
 		c.Flags().BoolVar(&faAll, "all", false, "list every evaluated candidate, not only matches")
 	}
 	findallExtendCmd.Flags().IntVar(&faMore, "more", 0, "additional matches to find")

@@ -9,10 +9,11 @@ the Parallel MCP servers inside Claude Code and other agent workflows: the agent
 runs `para <command>` from Bash and reads token-lean Markdown (`--json`/`--format`
 for machines). One static binary, no runtime.
 
-Covers the API surface: Search, Extract, Image Search, Responses (grounded
-answers), the Task API (single runs, progress events, task-group batches),
+Covers the API surface: Search, Extract, Image Search, Decisions (closed
+questions with probabilities), Places, Shopping, Flights and Hotels search,
+Responses (grounded answers), the Task API (single runs, progress events, task-group batches),
 FindAll and Entity Search, Monitors, and a raw `para api` passthrough for
-memory, chat completions and anything newer.
+memory and anything newer.
 
 Sibling of [`exa-cli`](https://github.com/iamnikolie/exa-cli),
 [`fibery-cli`](https://github.com/iamnikolie/fibery-cli),
@@ -88,6 +89,16 @@ para extract https://example.com/pricing --objective "plan prices and limits"
 para ask "What is the latest stable Go version?" -e low
 para ask "How have G7 corporate tax rates shifted since 2020?" -e high --stream
 
+# Closed questions answered with probabilities, one record or many
+para decide "Clay, https://www.clay.com" --if "has_cli=Does Clay offer an official CLI?"
+para decide --inputs @rows.jsonl --questions @questions.json --format csv
+
+# Live listings
+para places "ramen" --near Warsaw --country PL --open-now
+para shopping -q "Sony WH-1000XM6" --country PL -n 5
+para flights WAW LIS --depart 2027-02-10 --return 2027-02-17 --max-stops 0
+para hotels --near Lisbon --country PT --check-in 2027-02-10 --check-out 2027-02-12
+
 # Research task with a schema and per-field citations
 para task run "Stripe" --schema '{"type":"object","properties":{"ceo":{"type":"string"},"hq_city":{"type":"string"}}}' -p lite --wait
 id=$(para task run - -p ultra < brief.txt); para task result "$id"
@@ -147,7 +158,9 @@ flags, output formats and profiles, so an agent can use both side by side and co
 | Cheap, fast search at volume | `para search --mode fast` (~0.6 s, $0.001) |
 | One cited answer, fast | `exa answer` (fastest, cheapest) or `para ask -e low` |
 | Structured research with per-field citations | `para task run --schema` (or `exa agent run`) |
-| Same question over many rows | `para task batch` |
+| Pick one of fixed answers per row, ~1 s each | `para decide --inputs` ($0.001) |
+| Structured answer while you wait | `exa search --type deep --schema` or `para ask --schema -e medium` |
+| Researched fields over many rows | `para task batch` (`-p base-fast` when in a hurry) |
 | A verified list of companies or people | `para findall` / `para entities` |
 | Watch the web for changes | `para monitor` |
 | Pages similar to a URL, code examples | `exa similar`, `exa code` |

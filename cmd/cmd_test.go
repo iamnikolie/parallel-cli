@@ -89,7 +89,7 @@ func TestSearchBodyAndMarkdown(t *testing.T) {
 		t.Fatalf("api key header missing")
 	}
 	b, _ := json.Marshal(c.body)
-	want := `{"advanced_settings":{"excerpt_settings":{"max_chars_per_result":500},"fetch_policy":{"max_age_seconds":600},"location":"PL","max_results":3,"source_policy":{"after_date":"2026-01-01","include_domains":["go.dev"]}},"mode":"fast","objective":"go release","search_queries":["go 1.27","golang release"]}`
+	want := `{"advanced_settings":{"fetch_policy":{"max_age_seconds":600},"location":"PL","max_results":3,"source_policy":{"after_date":"2026-01-01","include_domains":["go.dev"]}},"mode":"fast","objective":"go release","search_queries":["go 1.27","golang release"]}`
 	if string(b) != want {
 		t.Fatalf("body\n got %s\nwant %s", b, want)
 	}
@@ -119,9 +119,6 @@ func TestSearchObjectiveIsDefaultQuery(t *testing.T) {
 func TestSearchNeedsInput(t *testing.T) {
 	if _, _, _, err := run(t, searchReply, "search"); err == nil {
 		t.Fatal("want error without objective or -q")
-	}
-	if _, _, _, err := run(t, searchReply, "search", "x", "--include-domain", "a.com", "--exclude-domain", "b.com"); err == nil {
-		t.Fatal("want include/exclude conflict")
 	}
 	if _, _, _, err := run(t, searchReply, "search", "x", "--after", "2026/01/01"); err == nil {
 		t.Fatal("want date format error")

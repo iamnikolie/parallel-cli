@@ -16,7 +16,7 @@ var (
 )
 
 // apiCmd is the escape hatch for endpoints without a dedicated command
-// (task groups, memory, chat completions, new betas).
+// (memory, new betas).
 var apiCmd = &cobra.Command{
 	Use:   "api <METHOD> <path>",
 	Short: "Call any Parallel API endpoint and print the JSON response",

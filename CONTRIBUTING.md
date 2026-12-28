@@ -47,7 +47,7 @@ House rules:
 ## API coverage
 
 Dedicated commands cover the endpoints people call daily. Everything else
-(task groups, memory, chat completions, new betas) goes through `para api` rather than a
+(memory, new betas) goes through `para api` rather than a
 thin wrapper per endpoint — a new command should earn its place with real
 rendering or workflow value (polling, streaming, readable output), not just
 flag-to-JSON plumbing.

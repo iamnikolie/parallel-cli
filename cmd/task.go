@@ -39,6 +39,8 @@ var (
 	taskWebhook   string
 	taskSources   sourceFlags
 	taskCountry   string
+	taskData      dataSourceFlags
+	taskMaxAge    int
 	taskWait      bool
 	batchWait     bool
 	taskProgress  bool
@@ -142,8 +144,18 @@ func buildTaskBody(text string) (map[string]any, []string, error) {
 	if sp != nil {
 		body["source_policy"] = sp
 	}
+	adv := map[string]any{}
 	if taskCountry != "" {
-		body["advanced_settings"] = map[string]any{"location": strings.ToUpper(taskCountry)}
+		adv["location"] = strings.ToUpper(taskCountry)
+	}
+	if ds := taskData.build(); ds != nil {
+		adv["data_sources"] = ds
+	}
+	if taskMaxAge > 0 {
+		adv["fetch_policy"] = map[string]any{"max_age_seconds": taskMaxAge}
+	}
+	if len(adv) > 0 {
+		body["advanced_settings"] = adv
 	}
 	if taskMetadata != "" {
 		md, err := readJSONArg("metadata", taskMetadata)
@@ -588,7 +600,8 @@ func groupLine(v map[string]any) string {
 // with inputs and outputs and prints one row each.
 func finishGroup(cmd *cobra.Command, gid string) error {
 	base := "/v1/tasks/groups/" + url.PathEscape(gid)
-	deadline := time.Now().Add(waitMax)
+	start := time.Now()
+	deadline := start.Add(waitMax)
 	last := ""
 	for {
 		ctx, cancel := reqCtx(cmd)
@@ -614,7 +627,7 @@ func finishGroup(cmd *cobra.Command, gid string) error {
 		select {
 		case <-cmd.Context().Done():
 			return cmd.Context().Err()
-		case <-time.After(pollEvery):
+		case <-time.After(pollDelay(time.Since(start), pollEvery)):
 		}
 	}
 	var rows []map[string]any
@@ -684,7 +697,7 @@ func emitGroupRows(events []map[string]any) error {
 func init() {
 	addSpecFlags := func(c *cobra.Command) {
 		fl := c.Flags()
-		fl.StringVarP(&taskProcessor, "processor", "p", "base", "lite, base, core, core2x, pro, ultra, ultra2x, ultra4x, ultra8x (append -fast for lower latency)")
+		fl.StringVarP(&taskProcessor, "processor", "p", "base", "lite, base, core, core2x, pro, ultra, ultra2x, ultra4x, ultra8x (append -fast for 3-5x lower latency on less fresh data)")
 		fl.StringVar(&taskSchema, "schema", "", "output JSON schema (bare or {\"type\":\"json\",\"json_schema\":...}): inline, @file or -")
 		fl.StringVar(&taskOutput, "output", "", "text description of the desired output (instead of --schema)")
 	}
@@ -702,6 +715,8 @@ func init() {
 	fl.StringVar(&taskWebhook, "webhook", "", "URL to POST to when the run finishes")
 	fl.BoolVar(&taskProgress, "progress", false, "enable progress events (shown on stderr with --wait)")
 	fl.StringVar(&taskCountry, "country", "", "two-letter country code for geo-targeted research")
+	fl.IntVar(&taskMaxAge, "max-age", 0, "fetch pages live when the cached copy is older than this many seconds (min 600)")
+	taskData.register(taskRunCmd)
 	taskSources.register(taskRunCmd)
 	addWait(taskRunCmd, &taskWait, false)
 
@@ -710,9 +725,9 @@ func init() {
 	addSpecFlags(taskBatchCmd)
 	taskBatchCmd.Flags().StringVar(&taskInputs, "inputs", "", "inputs: JSON array, JSONL or one text per line; inline, @file or -")
 	addWait(taskBatchCmd, &batchWait, true)
-	taskBatchCmd.Flags().DurationVar(&pollEvery, "poll", 10*time.Second, "group status polling interval")
+	pollFlag(taskBatchCmd)
 	addWait(taskGroupCmd, &taskWait, false)
-	taskGroupCmd.Flags().DurationVar(&pollEvery, "poll", 10*time.Second, "group status polling interval")
+	pollFlag(taskGroupCmd)
 
 	taskCmd.AddCommand(taskRunCmd, taskGetCmd, taskResultCmd, taskEventsCmd, taskInputCmd, taskBatchCmd, taskGroupCmd)
 	rootCmd.AddCommand(taskCmd)
